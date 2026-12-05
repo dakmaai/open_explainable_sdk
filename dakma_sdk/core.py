@@ -162,6 +162,7 @@ class ModelHandle:
         threshold: float = 0.5,
         top_k: int = 3,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Decorate inference so it returns a :class:`~dakma_sdk.models.DecisionEvent` (SHAP)."""
         return self._client._explain_decorator(
@@ -171,6 +172,7 @@ class ModelHandle:
             threshold=threshold,
             top_k=top_k,
             target_class=target_class,
+            class_names=class_names,
         )
 
     def explain_forecast(
@@ -200,6 +202,7 @@ class ModelHandle:
         feature_names: Optional[Sequence[str]] = None,
         baseline: Any = None,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Decorate inference so it returns a decision event explained with Integrated Gradients."""
         return self._client._explain_decorator(
@@ -212,6 +215,7 @@ class ModelHandle:
             feature_names=feature_names,
             baseline=baseline,
             target_class=target_class,
+            class_names=class_names,
         )
 
     def explain_text(
@@ -225,6 +229,7 @@ class ModelHandle:
         n_steps: int = 32,
         baseline: Any = None,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
         internal_batch_size: Optional[int] = 1,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Decorate text inference so each token gets its own Integrated Gradients impact."""
@@ -237,6 +242,7 @@ class ModelHandle:
             n_steps=n_steps,
             baseline=baseline,
             target_class=target_class,
+            class_names=class_names,
             tokens=tokens,
             tokenizer=tokenizer,
             embedding_layer=embedding_layer,
@@ -494,6 +500,7 @@ class DakmaClient:
         threshold: float = 0.5,
         top_k: int = 3,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Decorate inference so it returns a :class:`~dakma_sdk.models.DecisionEvent` (SHAP).
 
@@ -502,6 +509,10 @@ class DakmaClient:
         Models with 3+ outputs are treated as multi-class: the decision is the highest-probability
         class and SHAP explains that class. Pass ``target_class`` (an output index) to explain a
         different class; the decision itself is unchanged.
+
+        Binary decisions read ``APPROVED`` / ``DECLINED``. Pass ``class_names=[negative, positive]``
+        (for example ``["Low Risk", "High Risk"]``) to name them instead; ``score`` is the
+        positive-class score compared with ``threshold``.
         """
         return self._explain_decorator(
             None,
@@ -510,6 +521,7 @@ class DakmaClient:
             threshold=threshold,
             top_k=top_k,
             target_class=target_class,
+            class_names=class_names,
         )
 
     def explain_forecast(
@@ -575,6 +587,7 @@ class DakmaClient:
         feature_names: Optional[Sequence[str]] = None,
         baseline: Any = None,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Explain inference using Integrated Gradients (PyTorch ``nn.Module`` + tensor inputs).
 
@@ -596,6 +609,7 @@ class DakmaClient:
             feature_names=feature_names,
             baseline=baseline,
             target_class=target_class,
+            class_names=class_names,
         )
 
     def explain_text(
@@ -609,6 +623,7 @@ class DakmaClient:
         n_steps: int = 32,
         baseline: Any = None,
         target_class: Optional[int] = None,
+        class_names: Optional[Sequence[str]] = None,
         internal_batch_size: Optional[int] = 1,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
         """Explain text classification with one Integrated Gradients impact per token.
@@ -619,7 +634,7 @@ class DakmaClient:
         to contain an ``nn.Embedding`` (pass ``embedding_layer`` when it has several).
 
         Impacts explain the score the decision was made on — the last model output, as read by
-        the threshold — so a positive impact pushed the text towards ``APPROVED``; pass
+        the threshold — so a positive impact pushed the text towards the positive class; pass
         ``target_class`` to attribute a different class instead.
 
         Supply display tokens with ``tokens`` (a list, or a callable taking the id tensor) or
@@ -638,6 +653,7 @@ class DakmaClient:
             n_steps=n_steps,
             baseline=baseline,
             target_class=target_class,
+            class_names=class_names,
             tokens=tokens,
             tokenizer=tokenizer,
             embedding_layer=embedding_layer,
@@ -707,6 +723,9 @@ class DakmaClient:
         class_names: Optional[Sequence[str]] = None,
         channels_last: bool = False,
     ) -> Callable[[Callable[..., Any]], Callable[..., DecisionEvent]]:
+        if class_names is not None and input_kind != "image" and len(list(class_names)) != 2:
+            raise ValueError("class_names must be [negative, positive]: exactly two names for a binary decision")
+
         def decorator(fn: Callable[..., Any]) -> Callable[..., DecisionEvent]:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> DecisionEvent:
@@ -870,7 +889,7 @@ class DakmaClient:
                         fi_rows = list(cached_rows)
 
                     decision = forecast_decision or multiclass_decision or self._to_decision(
-                        self._extract_score(raw_decision), threshold
+                        self._extract_score(raw_decision), threshold, class_names
                     )
                     counterfactual_text = (
                         self._counterfactual(
@@ -1419,8 +1438,10 @@ class DakmaClient:
         return DecisionOutput(label="DECLINED", score=score, threshold=threshold)
 
     @staticmethod
-    def _to_decision(score: float, threshold: float) -> Decision:
-        value = "APPROVED" if score >= threshold else "DECLINED"
+    def _to_decision(score: float, threshold: float, class_names: Optional[Sequence[str]] = None) -> Decision:
+        """``class_names`` is ``[negative, positive]``; without it the labels are APPROVED / DECLINED."""
+        approved, declined = (str(class_names[1]), str(class_names[0])) if class_names else ("APPROVED", "DECLINED")
+        value = approved if score >= threshold else declined
         return Decision(value=value, score=score, threshold=threshold)
 
     def _top_factors(
