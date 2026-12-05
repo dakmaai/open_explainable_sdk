@@ -57,6 +57,12 @@ def score_applicant(model, applicant_row):
     return model.predict_proba(applicant_row)
 
 
+# Same model, with the two outcomes named; the score is the probability of the second name.
+@dm_c.explain(class_names=["Low Risk", "High Risk"], counterfactual=True)
+def score_applicant_named(model, applicant_row):
+    return model.predict_proba(applicant_row)
+
+
 def load_credit_data(csv_path: Path) -> pd.DataFrame:
     """Load credit.csv with required columns: total_debt, annual_income, balance, credit_limit, target.
 
@@ -181,6 +187,8 @@ if __name__ == "__main__":
     print(result.decision_output.to_text())
     print(result.explain.plain_language)
     print(result.explain.audit_trail_id)
+    named = score_applicant_named(model, applicant_row)
+    print(f"With class_names: {named.decision.to_text()}")
     print()
     print("--- This decision (tabular) ---")
     print(result.as_markdown_table())
@@ -194,8 +202,10 @@ if __name__ == "__main__":
         REPORT_DIR / "audit_report.html", title="Credit scoring — audit trail", format="html"
     )
     decision_html = result.write_report(REPORT_DIR / "last_decision.html", title="Last decision", format="html")
+    named_html = named.write_report(REPORT_DIR / "last_decision_class_names.html", title="Last decision (class_names)", format="html")
     print()
     print("--- Downloadable reports written ---")
     print(f"  {audit_md}")
     print(f"  {audit_html}")
     print(f"  {decision_html}")
+    print(f"  {named_html}")

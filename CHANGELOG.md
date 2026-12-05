@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `explain`, `explain_integrated_gradients` and `explain_text` accept `class_names=[negative, positive]`
+  to name a binary decision, for example `["Low Risk", "High Risk"]`. `score` is the positive-class
+  score compared with `threshold`. Anything other than two names raises `ValueError`. Without
+  `class_names` the decision is still `APPROVED` / `DECLINED`.
+- `examples/credit_scoring_example.py` also explains the same applicant with
+  `class_names=["Low Risk", "High Risk"]` and writes `reports/last_decision_class_names.html`.
+
 ## [3.0.0] - 2026-11-12
 
 Image classification. A trained PyTorch classifier can be explained on a test image: the predicted
